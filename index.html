@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Gojo Mobile: 0.2s</title>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: sans-serif; overflow: hidden; touch-action: none; }
+        canvas { display: block; }
+        
+        /* UI Górne */
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; width: 100%; }
+        .bar-container { width: 150px; height: 12px; border: 1px solid #fff; margin: 5px 0; background: rgba(0,0,0,0.5); }
+        #hp-fill { background: #ff4d4d; height: 100%; width: 100%; }
+        #xp-fill { background: #00d9ff; height: 100%; width: 0%; }
+        #lvl-text { font-weight: bold; font-size: 18px; text-shadow: 2px 2px #000; }
+
+        /* Przyciski Sterowania */
+        .controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: space-between; padding: 0 20px; box-sizing: border-box; }
+        .d-pad { width: 120px; height: 120px; position: relative; }
+        .btn-move { position: absolute; width: 50px; height: 50px; background: rgba(255,255,255,0.2); border-radius: 50%; border: 2px solid #fff; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; }
+        
+        #btn-up { top: 0; left: 35px; }
+        #btn-down { bottom: 0; left: 35px; }
+        #btn-left { left: 0; top: 35px; }
+        #btn-right { right: 0; top: 35px; }
+
+        .action-btns { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+        .btn-atk { width: 70px; height: 70px; background: rgba(112, 0, 255, 0.4); border: 2px solid #fff; border-radius: 50%; color: white; font-weight: bold; font-size: 12px; display: flex; align-items: center; justify-content: center; text-align: center; }
+        #btn-domain { width: 90px; height: 90px; background: rgba(255, 255, 255, 0.2); display: none; border-color: #7000ff; box-shadow: 0 0 15px #7000ff; }
+
+        /* Efekt Domeny */
+        #domain-flash { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: #fff; display: none; opacity: 0.8; z-index: 10; pointer-events: none;
+        }
+        #domain-msg {
+            position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 30px; text-align: center; color: #fff; text-shadow: 0 0 20px #7000ff;
+            display: none; z-index: 11; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="lvl-text">GOJO LVL <span id="lvl">1</span></div>
+    <div class="bar-container"><div id="hp-fill"></div></div>
+    <div class="bar-container"><div id="xp-fill"></div></div>
+</div>
+
+<div id="domain-flash"></div>
+<div id="domain-msg">RYOIKI TENKAI:<br>0.2 SECONDS</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div class="controls">
+    <div class="d-pad">
+        <div class="btn-move" id="btn-up">↑</div>
+        <div class="btn-move" id="btn-down">↓</div>
+        <div class="btn-move" id="btn-left">←</div>
+        <div class="btn-move" id="btn-right">→</div>
+    </div>
+    <div class="action-btns">
+        <div class="btn-atk" id="btn-domain">0.2s<br>DOMAIN</div>
+        <div class="btn-atk" id="btn-attack">PUNCH</div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// --- GRAFIKI (GIFy Pixel Art) ---
+const gojoImg = new Image();
+gojoImg.src = 'https://i.giphy.com/media/v1.Y2lkPTc5MGI3NjExNHJ6emZ3NXp6YnN6YnN6YnN6YnN6YnN6YnN6YnN6YnN6YmkmZXA9djFfaW50ZXJuYWxfZ2lmX2J5X2lkJmN0PnM/3o7TKMGpxxyHhMxTdS/giphy.gif';
+
+const curseImg = new Image();
+curseImg.src = 'https://i.giphy.com/media/v1.Y2lkPTc5MGI3NjExbnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6bnZ6JmVwPXYxX2ludGVybmFsX2dpZl9ieV9pZCZjdD1z/l41lTjJp3xW6vYmZ2/giphy.gif';
+
+// --- LOGIKA ---
+let player = { x: 50, y: 200, w: 70, h: 100, hp: 100, xp: 0, nextLvl: 100, lvl: 1, isDomain: false };
+let enemies = [];
+let move = { up: false, down: false, left: false, right: false };
+
+// Obsługa dotyku
+const setupBtn = (id, action) => {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); action(true); });
+    el.addEventListener('touchend', (e) => { e.preventDefault(); action(false); });
+};
+
+setupBtn('btn-up', (val) => move.up = val);
+setupBtn('btn-down', (val) => move.down = val);
+setupBtn('btn-left', (val) => move.left = val);
+setupBtn('btn-right', (val) => move.right = val);
+
+document.getElementById('btn-attack').addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    performAttack();
+});
+
+document.getElementById('btn-domain').addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    activateDomain();
+});
+
+function spawnEnemy() {
+    if (player.isDomain) return;
+    enemies.push({
+        x: canvas.width + 50,
+        y: Math.random() * (canvas.height - 150) + 50,
+        w: 60, h: 60,
+        speed: 2 + (player.lvl * 0.5),
+        hp: 20 + (player.lvl * 10)
+    });
+}
+
+function performAttack() {
+    enemies.forEach((enemy, index) => {
+        let dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+        if (dist < 120) {
+            enemy.hp -= 40;
+            if (enemy.hp <= 0) {
+                enemies.splice(index, 1);
+                gainXP(30);
+            }
+        }
+    });
+}
+
+function gainXP(amount) {
+    player.xp += amount;
+    if (player.xp >= player.nextLvl) {
+        player.lvl++;
+        player.xp = 0;
+        player.nextLvl *= 1.4;
+        if (player.lvl >= 3) document.getElementById('btn-domain').style.display = 'flex';
+    }
+    updateUI();
+}
+
+function activateDomain() {
+    if (player.isDomain) return;
+    player.isDomain = true;
+    
+    const flash = document.getElementById('domain-flash');
+    const msg = document.getElementById('domain-msg');
+    
+    flash.style.display = 'block';
+    msg.style.display = 'block';
+
+    setTimeout(() => {
+        flash.style.background = '#000'; // Infinite Void black out
+    }, 100);
+
+    setTimeout(() => {
+        enemies.forEach(enemy => gainXP(20));
+        enemies = [];
+        player.isDomain = false;
+        flash.style.display = 'none';
+        msg.style.display = 'none';
+        flash.style.background = '#fff';
+    }, 1000); // Trwa 1s dla efektu, ale to "0.2s" w świecie gry
+}
+
+function updateUI() {
+    document.getElementById('hp-fill').style.width = player.hp + "%";
+    document.getElementById('xp-fill').style.width = (player.xp / player.nextLvl * 100) + "%";
+    document.getElementById('lvl').innerText = player.lvl;
+}
+
+function gameLoop() {
+    ctx.fillStyle = '#1a1a2e'; // Tło nocy
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Ruch
+    if (move.up && player.y > 0) player.y -= 5;
+    if (move.down && player.y < canvas.height - 100) player.y += 5;
+    if (move.left && player.x > 0) player.x -= 5;
+    if (move.right && player.x < canvas.width - 70) player.x += 5;
+
+    // Rysowanie Gojo
+    ctx.drawImage(gojoImg, player.x, player.y, player.w, player.h);
+
+    // Przeciwnicy
+    enemies.forEach((enemy, index) => {
+        if (!player.isDomain) enemy.x -= enemy.speed;
+        ctx.drawImage(curseImg, enemy.x, enemy.y, enemy.w, enemy.h);
+
+        // Kolizja
+        if (player.x < enemy.x + 40 && player.x + 40 > enemy.x &&
+            player.y < enemy.y + 40 && player.y + 40 > enemy.y) {
+            player.hp -= 0.3;
+            updateUI();
+            if (player.hp <= 0) location.reload();
+        }
+    });
+
+    requestAnimationFrame(gameLoop);
+}
+
+setInterval(spawnEnemy, 2000);
+gameLoop();
+</script>
+</body>
+</html>
